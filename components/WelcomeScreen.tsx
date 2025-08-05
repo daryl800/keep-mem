@@ -5,11 +5,11 @@ export default function WelcomeScreen() {
     return (
         <View style={styles.bg}>
             <View style={styles.card}>
-                <Text style={styles.logo}>🎙️</Text>
-                <Text style={styles.appName}>語音助理</Text>
+                <Text style={styles.logo}>🧠</Text>
+                <Text style={styles.appName}>記憶助理</Text>
                 <Text style={styles.connecting}>正在連線到伺服器…</Text>
                 <ActivityIndicator size="large" color="#4CAF50" style={{ marginVertical: 20 }} />
-                <Text style={styles.slogan}>讓語音更懂你</Text>
+                <Text style={styles.slogan}>幫助你記憶</Text>
             </View>
         </View>
     );

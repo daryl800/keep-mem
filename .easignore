@@ -1,0 +1,35 @@
+# Common large folders
+node_modules
+.expo
+.expo-shared
+android/app/build
+ios/build
+dist
+build
+.idea
+.vscode
+
+# Local test media
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.zip
+
+# Git stuff
+.git
+.gitignore
+
+# Expo cache
+*.tar.gz
+*.log
+npm-debug.log
+yarn-error.log
+
+# Android build/cache folders
+android/.gradle
+android/app/build
+android/build
+android/.idea
+android/local.properties
+

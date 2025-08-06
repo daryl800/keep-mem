@@ -36,11 +36,42 @@ export default function App() {
   const [micReady, setMicReady] = useState(false);
   const [responseText, setResponseText] = useState("");
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
+  const [displayedText, setDisplayedText] = useState("");
+  const isDimmed = responseText.startsWith("👋");
 
   const getCurrentTimestamp = () => {
     const now = new Date();
     return now.toLocaleTimeString("en-US", { hour12: false });
   };
+
+  useEffect(() => {
+    if (!responseText) return;
+
+    let i = 0;
+
+    // 👋 → clear
+    if (responseText.startsWith("👋")) {
+      setDisplayedText("");
+    } else {
+      // Otherwise, start from a new line
+      setDisplayedText((prev) => prev + "\n");
+    }
+
+    const interval = setInterval(() => {
+      setDisplayedText((prev) => {
+        const nextText = prev + responseText.charAt(i);
+        i++;
+
+        if (i >= responseText.length) {
+          clearInterval(interval);
+        }
+
+        return nextText;
+      });
+    }, 80);
+
+    return () => clearInterval(interval);
+  }, [responseText]);
 
   // Load reminders on mount
   useEffect(() => {
@@ -65,11 +96,15 @@ export default function App() {
     try {
       const existing = await AsyncStorage.getItem("reminders");
       const parsed: ReminderItem[] = existing ? JSON.parse(existing) : [];
-      parsed.push(newReminder);
-      await AsyncStorage.setItem("reminders", JSON.stringify(parsed));
 
-      // 🟢 Update local state so component re-renders
-      setReminders(parsed);
+      // Prepend newReminder to parsed array (new at the front)
+      const updated = [newReminder, ...parsed];
+
+      // Save updated array to AsyncStorage
+      await AsyncStorage.setItem("reminders", JSON.stringify(updated));
+
+      // Update React state
+      setReminders(updated);
     } catch (e) {
       console.error("Failed to save reminder", e);
     }
@@ -79,7 +114,7 @@ export default function App() {
     if (!obj) return;
 
     console.log("isReminder: ", obj.isReminder);
-    console.log("isReminder: ", obj.reminderDatetime);
+    console.log("reminderDatetime: ", obj.reminderDatetime);
     console.log("mainEvent: ", obj.mainEvent);
 
     if (obj.isReminder && obj.reminderDatetime && obj.mainEvent) {
@@ -114,6 +149,11 @@ export default function App() {
         handleExtractionObject(data.payload);
       } else if (data.type === "text") {
         setResponseText(data.payload);
+        console.log(
+          `[${getCurrentTimestamp()}] 📩 Server replied, msg payload: ${
+            data.payload
+          }`
+        );
       } else if (data.type === "audio") {
         playBase64Audio(data.payload);
       } else if (data.type === "error") {
@@ -191,25 +231,57 @@ export default function App() {
   };
 
   // 錄音停止並發送
+  // const stopRecording = async () => {
+  //   try {
+  //     if (!recording) return;
+  //     await recording.stopAndUnloadAsync();
+  //     const uri = recording.getURI();
+  //     setIsRecording(false);
+  //     setRecording(null);
+  //     if (uri && isWsReady) {
+  //       // 讀取檔案並轉成 base64 字串
+  //       const base64Audio = await FileSystem.readAsStringAsync(uri, {
+  //         encoding: FileSystem.EncodingType.Base64,
+  //       });
+  //       // ws.current?.send(base64); // 直接傳 base64 字串
+  //       //       console.log(`[${getCurrentTimestamp()}] Sending audio to server...`);
+  //       sendMessage({
+  //         type: "audio",
+  //         payload: base64Audio,
+  //       });
+  //     }
+  //   } catch (e) {
+  //     console.error("停止錄音失敗", e);
+  //   }
+  // };
+
   const stopRecording = async () => {
     try {
       if (!recording) return;
+
       await recording.stopAndUnloadAsync();
       const uri = recording.getURI();
       setIsRecording(false);
       setRecording(null);
-      if (uri && isWsReady) {
-        // 讀取檔案並轉成 base64 字串
-        const base64Audio = await FileSystem.readAsStringAsync(uri, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-        // ws.current?.send(base64); // 直接傳 base64 字串
-        //       console.log(`[${getCurrentTimestamp()}] Sending audio to server...`);
-        sendMessage({
-          type: "audio",
-          payload: base64Audio,
-        });
+
+      if (!uri || !isWsReady) return;
+
+      // 🔍 Check if file is too small (likely silence or empty)
+      const fileInfo = await FileSystem.getInfoAsync(uri);
+      if (!fileInfo.exists || fileInfo.size < 1024) {
+        console.log("🛑 Recording too short or empty, not sending.");
+        return;
       }
+
+      const base64Audio = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      console.log(`[${getCurrentTimestamp()}] 📤 Sending audio to server...`);
+      sendMessage({
+        type: "audio",
+        payload: base64Audio,
+      });
     } catch (e) {
       console.error("停止錄音失敗", e);
     }
@@ -308,8 +380,19 @@ export default function App() {
                   elevation: 3, // Android shadow
                 }}
               >
-                <Text style={{ fontSize: 16, color: "#333" }}>
-                  {responseText}
+                <Text>
+                  {displayedText.startsWith("👋") ? (
+                    <>
+                      <Text style={styles.dimmedText}>
+                        {displayedText.split("\n")[0] + "\n"}
+                      </Text>
+                      <Text style={styles.normalText}>
+                        {displayedText.split("\n").slice(1).join("\n")}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={styles.normalText}>{displayedText}</Text>
+                  )}
                 </Text>
               </ScrollView>
             </View>
@@ -363,6 +446,12 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  normalText: {
+    color: "#000", // default black
+  },
+  dimmedText: {
+    color: "#aaa", // light grey / dimmed
+  },
   container: {
     flex: 1,
     justifyContent: "center",

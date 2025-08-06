@@ -28,12 +28,12 @@ export default function ReminderList({
       {reminders.map((reminder, idx) => (
         <TouchableOpacity key={idx} onPress={() => toggleReminderDone(idx)}>
           <View style={styles.row}>
-            <Text style={styles.statusCell}>
-              {reminder.isDone ? "✅" : "⬜️"}
-            </Text>
             <Text style={styles.iconCell}>{reminder.categoryIcon}</Text>
             <Text style={styles.dateCell}>{reminder.datetime}</Text>
             <Text style={styles.descriptionCell}>{reminder.description}</Text>
+            <Text style={styles.statusCell}>
+              {reminder.isDone ? "✅" : "⬜️"}
+            </Text>
           </View>
         </TouchableOpacity>
       ))}

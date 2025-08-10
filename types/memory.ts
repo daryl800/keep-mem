@@ -1,5 +1,6 @@
   export interface MemoryItem {
     category?: string;
+    categoryIcon?: string;
     transcription: string;
     mainEvent: string;
     reminderDatetime?: string;

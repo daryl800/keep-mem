@@ -5,14 +5,11 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Switch,
-  StyleSheet,
   ScrollView,
   SafeAreaView,
-  Button,
+  Animated,
 } from "react-native";
 import { Audio } from "expo-av";
-import * as Speech from "expo-speech";
 import * as FileSystem from "expo-file-system";
 import { useWebSocket } from "./hooks/useWebSocket";
 import WelcomeScreen from "./components/WelcomeScreen";
@@ -24,10 +21,10 @@ import { Alert } from "react-native";
 import { MemoryItem } from "./types/memory";
 import { ReminderItem } from "./types/reminder";
 import ReminderList from "./components/ReminderList";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 export default function App() {
   const [showWelcome, setShowWelcome] = useState(true);
-  const ws = useRef<WebSocket | null>(null);
   // const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -39,6 +36,15 @@ export default function App() {
   const [displayedText, setDisplayedText] = useState("");
   const isDimmed = responseText.startsWith("👋");
 
+  // 🔹 新增：控制閃爍透明度
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const [secondPartArrived, setSecondPartArrived] = useState(false);
+
+  const startsWithEmoji = (text: string): boolean => {
+    // Covers most emoji ranges (single code point)
+    return /^\p{Extended_Pictographic}/u.test(text.trim());
+  };
+
   const getCurrentTimestamp = () => {
     const now = new Date();
     return now.toLocaleTimeString("en-US", { hour12: false });
@@ -48,12 +54,9 @@ export default function App() {
     if (!responseText) return;
 
     let i = 0;
-
-    // 👋 → clear
-    if (responseText.startsWith("👋")) {
+    if (startsWithEmoji(responseText)) {
       setDisplayedText("");
     } else {
-      // Otherwise, start from a new line
       setDisplayedText((prev) => prev + "\n");
     }
 
@@ -61,17 +64,60 @@ export default function App() {
       setDisplayedText((prev) => {
         const nextText = prev + responseText.charAt(i);
         i++;
-
         if (i >= responseText.length) {
           clearInterval(interval);
         }
-
         return nextText;
       });
     }, 80);
 
     return () => clearInterval(interval);
   }, [responseText]);
+
+  // 🔹 監測 displayedText 來判斷是否有第二行
+  useEffect(() => {
+    if (displayedText.startsWith("👋") || startsWithEmoji(displayedText)) {
+      const lines = displayedText.split("\n");
+      if (lines.length > 1) {
+        setSecondPartArrived(true);
+      } else {
+        setSecondPartArrived(false);
+      }
+    } else {
+      setSecondPartArrived(true); // 非 emoji 開頭不需要閃爍
+    }
+  }, [displayedText]);
+
+  // 🔹 控制動畫啟停
+  useEffect(() => {
+    let loopAnim: Animated.CompositeAnimation | null = null;
+    if (
+      !secondPartArrived &&
+      (displayedText.startsWith("👋") || startsWithEmoji(displayedText))
+    ) {
+      loopAnim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(fadeAnim, {
+            toValue: 0.2,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+          Animated.timing(fadeAnim, {
+            toValue: 1,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      loopAnim.start();
+    } else {
+      fadeAnim.setValue(1); // 回復不透明
+    }
+
+    return () => {
+      if (loopAnim) loopAnim.stop();
+    };
+  }, [secondPartArrived, displayedText, fadeAnim]);
 
   // Load reminders on mount
   useEffect(() => {
@@ -90,6 +136,7 @@ export default function App() {
 
   const clearReminders = () => {
     AsyncStorage.clear();
+    setReminders([]);
   };
 
   const saveReminder = async (newReminder: ReminderItem) => {
@@ -114,12 +161,18 @@ export default function App() {
     if (!obj) return;
 
     console.log("isReminder: ", obj.isReminder);
+    console.log("categoryIcon: ", obj.categoryIcon);
     console.log("reminderDatetime: ", obj.reminderDatetime);
     console.log("mainEvent: ", obj.mainEvent);
 
-    if (obj.isReminder && obj.reminderDatetime && obj.mainEvent) {
+    if (
+      obj.isReminder &&
+      obj.categoryIcon &&
+      obj.reminderDatetime &&
+      obj.mainEvent
+    ) {
       const newReminder: ReminderItem = {
-        categoryIcon: "🆕", // optionally derive this from `obj.category`
+        categoryIcon: obj.categoryIcon,
         datetime: obj.reminderDatetime,
         description: obj.mainEvent,
         isDone: false,
@@ -321,13 +374,13 @@ export default function App() {
   const sendTestMsg = () => {
     sendMessage({
       type: "text",
-      payload: "Hello, this is only a test message ... ",
+      payload: "Hello, 請提醒我今晚8點要食藥 ",
     });
   };
 
   return (
     <LinearGradient
-      colors={["#7b6cf6", "#6c47e3"]}
+      colors={["#D1C4E9", "#1f1c22ff"]}
       style={{ flex: 1 }}
       start={[0, 0]}
       end={[0, 1]}
@@ -336,98 +389,122 @@ export default function App() {
         <WelcomeScreen />
       ) : (
         <SafeAreaView style={{ flex: 1 }}>
-          <View
-            style={{
-              flex: 1,
-              paddingHorizontal: 16,
-              paddingTop: 50,
-              paddingBottom: 50,
-            }}
-          >
-            {/* Reminder list (scrollable) */}
-            <View style={{ flex: 1, paddingBottom: 16 }}>
-              <ScrollView>
+          <View style={{ flex: 1, paddingHorizontal: 20, paddingVertical: 40 }}>
+            {/* Reminder list (scrollable with card style items) */}
+            <View style={{ flex: 1.5, marginBottom: 10 }}>
+              <ScrollView showsVerticalScrollIndicator={false}>
                 <ReminderList
                   reminders={reminders}
                   setReminders={setReminders}
+                  // style={{ paddingBottom: 12 }}
                 />
               </ScrollView>
             </View>
 
-            {/* Response Text View (not scrollable) */}
+            {/* Response Text View */}
             <View
               style={{
                 flex: 1,
-                maxHeight: 200, // approx. 3 lines
-                backgroundColor: "#f0f0f0",
-                padding: 12,
-                borderRadius: 12,
-                marginBottom: 16,
+                maxHeight: 350,
+                backgroundColor: "#fff",
+                padding: 16,
+                borderRadius: 16,
+                shadowColor: "#673AB7",
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.15,
+                shadowRadius: 6,
+                elevation: 4,
+                marginBottom: 20,
               }}
             >
-              <ScrollView
-                style={{
-                  backgroundColor: "#f9f9f9", // soft light grey
-                  borderRadius: 8, // smooth corners
-                  padding: 12,
-                  margin: 8,
-
-                  // Soft shadow/glow effect
-                  shadowColor: "#999",
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.2,
-                  shadowRadius: 4,
-                  elevation: 3, // Android shadow
-                }}
-              >
-                <Text>
-                  {displayedText.startsWith("👋") ? (
-                    <>
-                      <Text style={styles.dimmedText}>
-                        {displayedText.split("\n")[0] + "\n"}
-                      </Text>
-                      <Text style={styles.normalText}>
+              <ScrollView>
+                {displayedText.startsWith("👋") ||
+                startsWithEmoji(displayedText) ? (
+                  <>
+                    <Animated.Text
+                      style={{
+                        color: "#999",
+                        opacity: fadeAnim,
+                        fontSize: 16,
+                        lineHeight: 28,
+                      }}
+                    >
+                      {displayedText.split("\n")[0]}
+                    </Animated.Text>
+                    {displayedText.split("\n").length > 1 && (
+                      <Text
+                        style={{ fontSize: 16, lineHeight: 28, color: "#333" }}
+                      >
                         {displayedText.split("\n").slice(1).join("\n")}
                       </Text>
-                    </>
-                  ) : (
-                    <Text style={styles.normalText}>{displayedText}</Text>
-                  )}
-                </Text>
+                    )}
+                  </>
+                ) : (
+                  <Text style={{ fontSize: 16, lineHeight: 28, color: "#333" }}>
+                    {displayedText}
+                  </Text>
+                )}
               </ScrollView>
             </View>
 
-            {/* Talk button panel */}
-            <View
-              style={{
-                flex: 1,
-                justifyContent: "flex-end",
-                alignItems: "center",
-                paddingBottom: 16,
-              }}
-            >
+            {/* Action buttons and talk panel */}
+            <View style={{ justifyContent: "flex-end", alignItems: "center" }}>
               <TouchableOpacity
                 onPress={sendTestMsg}
                 style={{
-                  marginTop: 10,
-                  padding: 10,
-                  backgroundColor: "#007AFF",
-                  borderRadius: 5,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#7E57C2",
+                  paddingVertical: 8,
+                  paddingHorizontal: 32,
+                  borderRadius: 30,
+                  marginBottom: 8,
+                  shadowColor: "#9575CD",
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.25,
+                  shadowRadius: 5,
+                  elevation: 6,
                 }}
+                accessibilityLabel="Send a test message for diagnostics"
               >
-                <Text style={{ color: "white" }}>Send Test Msg</Text>
+                <MaterialCommunityIcons
+                  name="message-text-outline"
+                  size={24}
+                  color="#fff"
+                />
+                <Text style={{ color: "white", fontSize: 12, marginLeft: 12 }}>
+                  Send Test Message
+                </Text>
               </TouchableOpacity>
+
               <TouchableOpacity
                 onPress={clearReminders}
                 style={{
-                  marginTop: 10,
-                  padding: 10,
-                  backgroundColor: "#007AFF",
-                  borderRadius: 5,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#BA68C8",
+                  paddingVertical: 8,
+                  paddingHorizontal: 32,
+                  borderRadius: 30,
+                  marginBottom: 12,
+                  shadowColor: "#CE93D8",
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.25,
+                  shadowRadius: 5,
+                  elevation: 6,
                 }}
+                accessibilityLabel="Clear all reminders"
               >
-                <Text style={{ color: "white" }}>clear Reminders</Text>
+                <MaterialCommunityIcons
+                  name="delete-outline"
+                  size={24}
+                  color="#fff"
+                />
+                <Text style={{ color: "white", fontSize: 12, marginLeft: 12 }}>
+                  Clear Reminders
+                </Text>
               </TouchableOpacity>
+
               <TalkPanel
                 isRecording={isRecording}
                 seconds={seconds}
@@ -436,6 +513,7 @@ export default function App() {
                 handlePress={handlePress}
                 autoStop={autoStop}
                 error={error}
+                // style={{ width: "100%", paddingHorizontal: 16 }}
               />
             </View>
           </View>
@@ -444,28 +522,3 @@ export default function App() {
     </LinearGradient>
   );
 }
-
-const styles = StyleSheet.create({
-  normalText: {
-    color: "#000", // default black
-  },
-  dimmedText: {
-    color: "#aaa", // light grey / dimmed
-  },
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#f5f5f5",
-  },
-  status: { marginBottom: 20, fontSize: 18 },
-  button: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    justifyContent: "center",
-    alignItems: "center",
-    margin: 20,
-  },
-  buttonText: { color: "#fff", fontSize: 24 },
-});

@@ -27,7 +27,7 @@ export default function ReminderList({
   };
 
   return (
-    <ScrollView style={{ padding: 16 }}>
+    <ScrollView style={{ padding: 0 }}>
       {/* 標題 */}
       <Text style={styles.title}>提醒事項</Text>
       {/* 資料列 */}

@@ -7,17 +7,17 @@ export default function TalkPanel({
   seconds,
   handlePressIn,
   handlePressOut,
-  handlePress,
-  autoStop,
-  error,
+  handlePress = () => {},
+  autoStop = false,
+  error = null,
 }: {
   isRecording: boolean;
   seconds: number;
   handlePressIn: () => void;
   handlePressOut: () => void;
-  handlePress: () => void;
-  autoStop: boolean;
-  error: string | null;
+  handlePress?: () => void;
+  autoStop?: boolean;
+  error?: string | null;
 }) {
   return (
     <View style={styles.panel}>
